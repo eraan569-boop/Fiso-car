@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dhaka Metro: Mirpur 10 → Agargaon</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#07131c;color:#effaff;font-family:system-ui,Arial;overflow:hidden}
+canvas{display:block}#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:10px;flex-wrap:wrap;z-index:2;pointer-events:none}
+.panel{background:#071b2bdc;border:1px solid #6dd7ff55;border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px #0004;backdrop-filter:blur(12px);font-size:13px}
+.panel b{font-size:15px;color:#8ee5ff}#status{margin-left:auto}
+#help{position:fixed;left:12px;bottom:12px;z-index:2;max-width:390px}
+#controls{position:fixed;right:14px;bottom:14px;display:flex;gap:9px;z-index:3}
+button{border:1px solid #9ceaff88;background:#0878a9e8;color:white;border-radius:13px;padding:13px 16px;font-weight:700;font-size:14px;touch-action:manipulation}
+button:active{transform:scale(.96);background:#0ba4d8}
+#overlay{position:fixed;inset:0;background:#04101bd9;display:grid;place-items:center;z-index:5;padding:20px}
+#overlay .box{max-width:560px;background:#0b2233;border:1px solid #72dfff77;border-radius:20px;padding:24px;box-shadow:0 20px 80px #0009}
+h1{margin:0 0 10px;font-size:clamp(24px,5vw,38px)}p{line-height:1.55;color:#c8e5f2}
+#overlay button{margin-top:8px}#toast{position:fixed;top:100px;left:50%;transform:translateX(-50%);z-index:4;background:#06243be8;border:1px solid #71dfff77;padding:12px 18px;border-radius:12px;display:none;text-align:center}
+@media(max-width:650px){#status{margin-left:0}#help{bottom:88px;font-size:12px}#controls{left:12px;right:12px;justify-content:center}button{padding:12px 13px} .panel{padding:8px 10px}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div class="panel"><b>ঢাকা মেট্রো • রুট সিমুলেটর</b><br>মিরপুর ১০ → আগারগাঁও</div>
+ <div class="panel">দূরত্ব: <b id="dist">০.০</b> / ২০০ কিমি<br>গতি: <b id="speed">০</b> কিমি/ঘণ্টা</div>
+ <div class="panel">যাত্রী: <b id="pax">০</b> · স্কোর: <b id="score">০</b><br>পরের স্টেশন: <b id="next">মিরপুর ১১</b></div>
+ <div class="panel" id="status">দরজা: বন্ধ</div>
+</div>
+<div id="toast"></div>
+<div id="help" class="panel">কন্ট্রোল: W/↑ গতি · S/↓ ব্রেক · A/D বা ←/→ লেন বদল · E দরজা খোলা/বন্ধ। স্টেশনে থেমে দরজা খুলে যাত্রী ওঠাও-নামাও।</div>
+<div id="controls">
+ <button id="brake">ব্রেক</button><button id="doors">দরজা</button><button id="go">গতি +</button>
+</div>
+<div id="overlay"><div class="box">
+ <h1>Dhaka Metro Drive</h1>
+ <p>মিরপুর ১০ থেকে আগারগাঁও পর্যন্ত একটি বড়, গেম-স্কেলড মেট্রো রুট। এখানে ২০০ কিমি গেম-দূরত্ব, একাধিক স্টেশন, যাত্রী ওঠানো-নামানো এবং দরজা নিয়ন্ত্রণ আছে। এটি বাস্তব দূরত্ব বা বাস্তব মেট্রোর মানচিত্র নয়।</p>
+ <p>স্টেশনে এসে ট্রেন থামাও, দরজা খোলো, যাত্রী ওঠা-নামা শেষ হলে দরজা বন্ধ করে আবার চালাও।</p>
+ <button id="start">গেম শুরু</button>
+ </div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=> {
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x9bd7ee); scene.fog=new THREE.Fog(0x9bd7ee,90,420);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,900);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true; document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xe5f7ff,0x354452,2.1));
+const sun=new THREE.DirectionalLight(0xfff1d5,2.2); sun.position.set(-40,80,30); sun.castShadow=true; scene.add(sun);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.78});
+const rail=mat(0x687783), concrete=mat(0x777f87), dark=mat(0x222d35), glass=mat(0x4e9bb7), green=mat(0x239b83);
+function box(w,h,d,m,x,y,z,parent=scene){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function cylinder(r,h,m,x,y,z,parent=scene){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,12),m);o.position.set(x,y,z);parent.add(o);return o}
+// Elevated guideway
+box(15,1.3,650,concrete,0,5,-260);
+for(const x of [-2.3,2.3]){box(.22,.18,650,rail,x,5.75,-260)}
+for(let z=45;z>-590;z-=9) box(5,.12,.35,dark,0,5.7,z);
+for(let z=30;z>-600;z-=28){cylinder(.75,5,concrete,-5.2,2.5,z);cylinder(.75,5,concrete,5.2,2.5,z)}
+// City blocks, roadside buildings, trees and signs
+const buildingM=[mat(0xd9e3e9),mat(0xd7c3a4),mat(0xb4ceda),mat(0xc0d3b9),mat(0xe8d9ce)];
+for(let side of [-1,1]) for(let z=35;z>-600;z-=24){
+ const h=8+Math.random()*28,w=9+Math.random()*10;
+ box(w,h,13,buildingM[Math.floor(Math.random()*buildingM.length)],side*(16+Math.random()*13),h/2,z-Math.random()*12);
+ // windows
+ for(let yy=2;yy<h-1;yy+=3) box(w*.72,.8,.09,glass,side*(16+Math.random()*13),yy,z-6.56);
+ if(Math.random()>.45){box(5,1.1,.25,mat(0x087da5),side*17,3,z+5);box(3.9,.12,.28,mat(0xffffff),side*17,3,z+4.84)}
+}
+// Platform stations along route
+const stationZ=[-42,-140,-238,-336,-434,-532];
+const stationNames=["মিরপুর ১০","মিরপুর ১১","পল্লবী","কাজীপাড়া","শেওড়াপাড়া","আগারগাঁও"];
+stationZ.forEach((z,i)=>{
+ box(6,.65,27,mat(0xced8df),-7.2,6.1,z);
+ box(5,.22,24,mat(0x1a7d9e),-7.2,6.55,z);
+ box(4,2.4,22,mat(0x9aaeb9),-10.5,7.8,z);
+ for(let j=-1;j<=1;j++) box(.15,1.7,.15,mat(0xeaf7ff),-10.5,7.7,z+j*7);
+ box(7,1.4,.4,mat(0x076d91),-7.5,9.4,z-10);
+});
+// Train model
+const train=new THREE.Group();scene.add(train);
+const shell=box(4.4,3.4,15,mat(0x087eaf),0,7.8,0,train);
+box(4.12,.22,14.7,mat(0xf4f7f9),0,9.55,0,train);
+box(4.05,.38,14.6,mat(0x0a4e71),0,6.25,0,train);
+for(let z of [-5.3,-2.5,.3,3.1,5.9]) for(let side of [-1,1]){
+ box(.08,1.25,1.75,glass,side*2.22,8.45,z,train);
+ box(.06,1.55,.12,mat(0xf6f7f7),side*2.25,8.45,z+.93,train);
+}
+box(3.2,1.15,.08,glass,0,8.55,-7.55,train);
+for(let x of [-1.4,1.4]){box(.45,.3,.1,mat(0xfff1a8),x,7.3,-7.6,train)}
+// route props and floating station markers
+const markers=[];
+stationZ.forEach((z,i)=>{
+ const g=new THREE.Group();g.position.set(0,0,z);scene.add(g);
+ const board=box(7,2,.4,mat(0x075c82),0,13,0,g);
+ markers.push(g);
+});
+let active=false, speed=0, xLane=0, distance=0, passenger=0, score=0, doorsOpen=false, stationIndex=0, stopHold=0, last=performance.now();
+const maxDistance=200, routeLength=590;
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key==='ArrowUp')keys.w=true;if(e.key==='ArrowDown')keys.s=true;if(e.key==='ArrowLeft')keys.a=true;if(e.key==='ArrowRight')keys.d=true;if(e.key.toLowerCase()==='e')toggleDoors()});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;if(e.key==='ArrowUp')keys.w=false;if(e.key==='ArrowDown')keys.s=false;if(e.key==='ArrowLeft')keys.a=false;if(e.key==='ArrowRight')keys.d=false});
+function say(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(say.timer);say.timer=setTimeout(()=>$('toast').style.display='none',2300)}
+function toggleDoors(){
+ if(!active)return;
+ const near=stationZ.some(z=>Math.abs((train.position.z)-z)<8);
+ if(!doorsOpen){
+  if(speed>0.5){say('দরজা খোলার আগে ট্রেন পুরো থামাও।');return}
+  if(!near){say('দরজা শুধু স্টেশনে খোলা যাবে।');return}
+  doorsOpen=true;$('status').textContent='দরজা: খোলা';
+  const get=3+Math.floor(Math.random()*8), leave=Math.min(passenger,Math.floor(Math.random()*5));
+  passenger+=get-leave;score+=get*20+leave*15;
+  say(`${get} জন উঠেছে, ${leave} জন নেমেছে। দরজা বন্ধ করে যাত্রা শুরু করো।`);
+ } else {doorsOpen=false;$('status').textContent='দরজা: বন্ধ';say('দরজা বন্ধ। নিরাপদে যাত্রা শুরু করো।')}
+}
+$('doors').onclick=toggleDoors;
+$('go').onpointerdown=()=>keys.w=true;$('go').onpointerup=$('go').onpointerleave=()=>keys.w=false;
+$('brake').onpointerdown=()=>keys.s=true;$('brake').onpointerup=$('brake').onpointerleave=()=>keys.s=false;
+$('start').onclick=()=>{$('overlay').style.display='none';active=true;last=performance.now();say('মিরপুর ১০ স্টেশন থেকে যাত্রা শুরু!')};
+function animate(now){
+ requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.05);last=now;
+ if(active){
+  if(keys.w&&!doorsOpen)speed=Math.min(95,speed+22*dt);
+  else if(keys.s)speed=Math.max(0,speed-38*dt);
+  else speed=Math.max(0,speed-3.2*dt);
+  if(doorsOpen)speed=0;
+  if(keys.a)xLane=Math.max(-1.2,xLane-1.8*dt);
+  if(keys.d)xLane=Math.min(1.2,xLane+1.8*dt);
+  train.position.x+=(xLane-train.position.x)*Math.min(1,dt*3);
+  train.position.z-=speed*dt*.12;
+  distance=Math.min(maxDistance,Math.max(0,(-train.position.z/routeLength)*maxDistance));
+  const next=stationZ.findIndex(z=>z<train.position.z+2);
+  stationIndex=Math.min(stationNames.length-1,Math.max(0,next));
+  $('next').textContent=stationNames[stationIndex];
+  if(distance>=maxDistance){active=false;speed=0;say('আগারগাঁও পৌঁছে গেছ! যাত্রা সম্পন্ন।')}
+  $('dist').textContent=distance.toFixed(1).replace('.',',');
+  $('speed').textContent=Math.round(speed);
+  $('pax').textContent=passenger;$('score').textContent=score;
+ }
+ // Follow train; see the city and elevated line
+ camera.position.set(train.position.x+13,train.position.y+12,train.position.z+28);
+ camera.lookAt(train.position.x,train.position.y+3,train.position.z-18);
+ renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
